@@ -1928,7 +1928,7 @@ static int display_load(void) {
         if (!strncmp(line, "resolution=", 11)) res = menu_res_parse(line + 11);
         else if (!strncmp(line, "renderer=", 9)) { const int r = menu_ren_parse(line + 9); if (r >= 0) g_ren_saved = r; }
         else if (!strncmp(line, "render_scale=", 13))
-            g_rscale_saved = !strncmp(line + 13, "1080", 4) ? RS_1080P : !strncmp(line + 13, "720", 3) ? RS_720P : RS_NATIVE;
+            g_rscale_saved = !strncmp(line + 13, "1440", 4) ? RS_1440P : !strncmp(line + 13, "1080", 4) ? RS_1080P : !strncmp(line + 13, "720", 3) ? RS_720P : RS_NATIVE;
         else if (!strncmp(line, "frame_rate=", 11)) {
             const char *v = line + 11;
             g_fps_saved = !strncmp(v, "120exp", 6) ? 120 : !strncmp(v, "60exp", 5) ? 60
@@ -2006,8 +2006,8 @@ static void display_save(int res) {
     fprintf(f, "resolution=%s\n", menu_res_name(res));
     fprintf(f, "; renderer: d3d11 or opengl (used from the next start)\n");
     fprintf(f, "renderer=%s\n", menu_ren_key(g_ren_saved));
-    fprintf(f, "; render scale (OpenGL): native, 720p or 1080p -- the game drawn at that height, not the window (used from the next start)\n");
-    fprintf(f, "render_scale=%s\n", g_rscale_saved == RS_1080P ? "1080p" : g_rscale_saved == RS_720P ? "720p" : "native");
+    fprintf(f, "; render scale (OpenGL): native, 720p, 1080p or 1440p -- the game drawn at that height, not the window (used from the next start)\n");
+    fprintf(f, "render_scale=%s\n", g_rscale_saved == RS_1440P ? "1440p" : g_rscale_saved == RS_1080P ? "1080p" : g_rscale_saved == RS_720P ? "720p" : "native");
     if (g_fps_saved) {
         fprintf(f, "; frame rate at start (menu FRAME RATE): 30, 60, 120 (the game at that rate; see interpolation=); --fps overrides\n");
         fprintf(f, "frame_rate=%s\n", g_fps_saved == 120 ? "120"

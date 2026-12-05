@@ -76,10 +76,10 @@ int  menu_res_parse(const char *s);                  /* "1920x1080" / "fullscree
 enum { REN_D3D11, REN_GL, REN_SOFTWARE, REN_MENU_CHOICES = 2 };
 /* RENDER SCALE: the game's 3D drawn at a higher resolution (OpenGL; used from
  * the next start). The frame is 480x272: 720P draws it 720 rows high, 1080P
- * 1080 (the width in proportion). */
-enum { RS_NATIVE, RS_720P, RS_1080P, RS_CHOICES };
-int         menu_render_scale_rows(int rs);           /* 272, 720, 1080 */
-const char *menu_render_scale_name(int rs);           /* "NATIVE", "720P", "1080P" */
+ * 1080, 1440P 1440 (the width in proportion). */
+enum { RS_NATIVE, RS_720P, RS_1080P, RS_1440P, RS_CHOICES };
+int         menu_render_scale_rows(int rs);           /* 272, 720, 1080, 1440 */
+const char *menu_render_scale_name(int rs);           /* "NATIVE", "720P", "1080P", "1440P" */
 const char *menu_ren_key(int r);                     /* "d3d11", "opengl", "software" */
 int  menu_ren_parse(const char *s);                  /* "d3d11" / "opengl" / "gl" -> REN_*, -1 if unknown */
 

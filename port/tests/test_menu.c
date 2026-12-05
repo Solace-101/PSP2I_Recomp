@@ -127,12 +127,14 @@ static void test_values(void) {
     menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_RIGHT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1080P);
     menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_RIGHT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1440P);
+    menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_CONFIRM, 0) == MFX_RENDER_SCALE && m.render_scale == RS_NATIVE);   /* wraps */
     menu_update(&m, 0, 0);
-    CHECK(menu_update(&m, MI_LEFT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1080P);
+    CHECK(menu_update(&m, MI_LEFT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1440P);
     menu_update(&m, 0, 0);
     CHECK(menu_render_scale_rows(RS_NATIVE) == 272 && menu_render_scale_rows(RS_720P) == 720 &&
-          menu_render_scale_rows(RS_1080P) == 1080 && !strcmp(menu_render_scale_name(RS_720P), "720P"));
+          menu_render_scale_rows(RS_1080P) == 1080 && menu_render_scale_rows(RS_1440P) == 1440 && !strcmp(menu_render_scale_name(RS_720P), "720P"));
     m.render_scale = RS_NATIVE;
     menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
     CHECK(m.sel == MENU_RENDERER && m.renderer == REN_D3D11);         /* Direct3D 11 by default */
