@@ -120,6 +120,8 @@ static void test_values(void) {
         CHECK(menu_res_parse("fullscreen\r\n") == RES_FULLSCREEN);
         CHECK(menu_res_parse("1920x1081") == -1);
         CHECK(strcmp(menu_res_name(RES_3840x2160), "3840X2160") == 0);
+        CHECK(menu_res_parse("3440x1440") == RES_3440x1440);
+        CHECK(menu_res_size(RES_3440x1440, &w, &h) == 1 && w == 3440 && h == 1440);
     }
     menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
     CHECK(m.sel == MENU_RENDER_SCALE && m.render_scale == RS_NATIVE);   /* native by default */

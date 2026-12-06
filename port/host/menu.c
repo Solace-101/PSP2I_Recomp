@@ -45,7 +45,7 @@ int menu_touch_color_parse(const char *s) {
 
 static const struct { const char *name; int w, h; } RES[RES_MODES] = {
     { "960X544",   960,  544 }, { "1280X720", 1280,  720 }, { "1920X1080", 1920, 1080 },
-    { "2560X1440", 2560, 1440 }, { "3840X2160", 3840, 2160 }, { "FULLSCREEN", 0, 0 },
+    { "2560X1440", 2560, 1440 }, { "3440X1440", 3440, 1440 }, { "3840X2160", 3840, 2160 }, { "FULLSCREEN", 0, 0 },
 };
 
 int menu_render_scale_rows(int rs) { return rs == RS_1440P ? 1440 : rs == RS_1080P ? 1080 : rs == RS_720P ? 720 : 272; }

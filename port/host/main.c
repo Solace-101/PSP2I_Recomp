@@ -37,6 +37,7 @@
  *               frame-rate audit, F6 the press audit, rateaudit.c)
  *               (framerate.c); changeable at run time in the settings menu
  *   --menu-key F1..F9|F11  the keyboard key that opens/closes the settings
+ *   F11                   toggle fullscreen unless assigned to the settings menu
  *               menu (default F1; the controller's Guide or R3 also do)
  *   --show-fps / --hide-fps  the measured-FPS counter at start (default shown)
  *   --rs-speed 1.0..2.0  right-stick camera sensitivity at start (default
@@ -50,7 +51,7 @@
  *               with a window, off headless; PSP2I_AUDIO_DUMP=file.wav records
  *   --sdl / --no-sdl  controllers through SDL3.dll (input_sdl.c): on by default
  *               with a window, off headless unless --sdl
- *   --resolution 960x544|1280x720|1920x1080|2560x1440|3840x2160|fullscreen
+ *   --resolution 960x544|1280x720|1920x1080|2560x1440|3440x1440|3840x2160|fullscreen
  *               window size for this run (default: psp2i_display.ini next to
  *               the exe, else 1920x1080); the settings menu changes and saves
  *               it, Alt+Enter toggles fullscreen. PSP2I_PRESENT=gdi skips the
@@ -923,7 +924,7 @@ static void compose(void) {
 static uint64_t g_quit_at;                 /* QUIT GAME chosen (engine menu): 0 = not */
 #ifdef _WIN32
 static HWND g_wnd;
-static int g_alt_enter;                     /* Alt+Enter pressed; handled with the menu */
+static int g_fullscreen_toggle;             /* F11 or Alt+Enter; handled with the menu */
 static uint32_t g_keys;
 static WPARAM g_menu_vk = VK_F1;
 static volatile LONG g_prof_keyed, g_prof_keyon;   /* F8 with --profile: sample only between presses */
@@ -975,6 +976,8 @@ static const uint32_t KEY_PSP[KB_STICK_UP] = { 0x0010, 0x0040, 0x0080, 0x0020, 0
                                                 0x0100, 0x0200, 0x0008, 0x0001 };
 static WPARAM g_bind[KB_N] = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, 'S', 'X', 'Z', 'A', 'Q', 'W',
                                VK_RETURN, VK_SPACE, 'I', 'K', 'J', 'L' };
+static WPARAM g_pickup_key;
+static int g_pickup_held;
 
 /* A key's name, as the menu and the ini show it (the menu font's characters). */
 static const struct { WPARAM vk; const char *name; } KEY_NAMES[] = {
@@ -1049,9 +1052,11 @@ static int key_capture(WPARAM vk, int first) {
     if (vk == g_menu_vk || vk == VK_BACK) return 1;
     const int k = g_menu.key_wait - MENU_KEY_FIRST;
     for (int i = 0; i < KB_N; i++) if (g_bind[i] == vk) g_bind[i] = 0;
+    if (g_pickup_key == vk) g_pickup_key = 0;
     g_bind[k] = vk;
     g_keys = 0;
     g_kstick = 0;
+    g_pickup_held = 0;
     keys_to_menu();
     menu_key_done(&g_menu);
     g_keys_save = 1;                                         /* saved with the menu's changes */
@@ -1070,14 +1075,34 @@ static void jp_answered(int r) {
  * thread's queue): keys, resizes, closing. */
 static void game_msg(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     (void)h;
+    if (msg == WM_KILLFOCUS) {
+        g_host_held = g_host_latched = 0;
+        g_keys = g_keys_latched = 0;
+        g_kstick = 0;
+        g_pickup_held = 0;
+        ctrl_commit();
+        return;
+    }
+    if (msg == WM_KEYUP) {
+        if (wp == g_pickup_key) g_pickup_held = 0;
+        g_host_held &= ~host_key(wp);
+        g_keys &= ~key_bit(wp);
+        g_kstick &= ~key_stick(wp);
+        ctrl_commit();
+        return;
+    }
+    if (msg == WM_KEYDOWN && wp == VK_F11 && g_menu_vk != VK_F11) {
+        if (!(lp & (1L << 30))) g_fullscreen_toggle ^= 1;
+        return;
+    }
     if (g_cp.open && msg == WM_KEYDOWN) {
         const int r = wp == VK_UP ? cp_key(&g_cp, 3) : wp == VK_DOWN ? cp_key(&g_cp, 4)
                     : wp == VK_RETURN ? cp_key(&g_cp, 13) : wp == VK_ESCAPE ? cp_key(&g_cp, 27) : 0;
         if (r) cp_answered(r);
         return;
     }
-    if (g_cp.open && (msg == WM_CHAR || msg == WM_KEYUP)) return;
-    if (g_jp.open && (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_KEYUP)) {
+    if (g_cp.open && msg == WM_CHAR) return;
+    if (g_jp.open && (msg == WM_CHAR || msg == WM_KEYDOWN)) {
         /* the join prompt takes the keyboard: typing, arrows, Enter, Esc */
         int r = 0;
         if (msg == WM_CHAR) r = jp_key(&g_jp, (int)wp);
@@ -1105,15 +1130,19 @@ static void game_msg(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (key_capture(wp, first)) return;
         const uint32_t hk = host_key(wp);
         if (hk) { g_host_held |= hk; if (first) g_host_latched |= hk; return; }
+        if (wp == g_pickup_key) {
+            g_pickup_held = 1;
+            if (first) g_keys_latched |= KEY_PSP[KB_CIRCLE];
+            ctrl_commit();
+            return;
+        }
         if (key_stick(wp)) { g_kstick |= key_stick(wp); ctrl_commit(); return; }
         if (first) g_keys_latched |= key_bit(wp);
         g_keys |= key_bit(wp);  ctrl_commit(); return;
     }
-    case WM_KEYUP:
-        g_host_held &= ~host_key(wp); g_keys &= ~key_bit(wp); g_kstick &= ~key_stick(wp); ctrl_commit(); return;
     case WM_SYSKEYDOWN:
         if (wp == VK_RETURN && (lp & (1 << 29))) {               /* Alt+Enter */
-            if (!(lp & (1 << 30))) g_alt_enter = 1;
+            if (!(lp & (1 << 30))) g_fullscreen_toggle ^= 1;
             return;
         }
         break;
@@ -1131,7 +1160,7 @@ static void gdi_paint(void) {
     RECT rc;
     GetClientRect(g_wnd, &rc);
     int x, y, w, hh;
-    present_fit(rc.right, rc.bottom, SCREEN_W, SCREEN_H, &x, &y, &w, &hh);
+    present_viewport(rc.right, rc.bottom, SCREEN_W, SCREEN_H, &x, &y, &w, &hh);
     HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
     RECT bar;
     if (x > 0) {
@@ -1233,6 +1262,25 @@ static void mouse_hold_if_wanted(HWND h) {
 #define STUCK_TIMER 1
 static volatile LONG g_game_stopped;   /* the game loop has returned: the clean-up and report run (any length) */
 static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP || msg == WM_KEYDOWN || msg == WM_KEYUP) {
+        /* Left Alt is available to external push-to-talk apps. Win32 reports
+         * it as VK_MENU without the extended-key flag. */
+        if (wp == VK_LMENU || (wp == VK_MENU && !(lp & (1L << 24)))) return 0;
+    }
+    if (msg == WM_SYSKEYUP) winq_push(WM_KEYUP, wp, lp);
+    if ((msg == WM_SYSKEYDOWN || msg == WM_SYSCHAR)
+        && (lp & (1L << 29)) && GetKeyState(VK_LMENU) < 0 && GetKeyState(VK_RMENU) >= 0) {
+        /* During push-to-talk, Windows delivers the other keys as system
+         * keys. Keep gameplay and text input working while Left Alt is held. */
+        if (msg == WM_SYSKEYDOWN && wp != VK_F4 && wp != VK_TAB && wp != VK_ESCAPE) {
+            winq_push(WM_KEYDOWN, wp, lp);
+            return 0;
+        }
+        if (msg == WM_SYSCHAR) {
+            winq_push(WM_CHAR, wp, lp);
+            return 0;
+        }
+    }
     switch (msg) {
     case WM_INPUT: {
         RAWINPUT ri;
@@ -1284,6 +1332,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_SETCURSOR:
         if (g_mouse_held && LOWORD(lp) == HTCLIENT) { SetCursor(NULL); return TRUE; }
+        break;
+    case WM_KILLFOCUS:
+        winq_push(msg, wp, lp);
         break;
     case WM_CHAR: case WM_KEYDOWN: case WM_KEYUP:
         winq_push(msg, wp, lp);
@@ -1434,7 +1485,7 @@ static int window_show(void) {
         GetClientRect(g_wnd, &rc);
         if (rc.right <= 0 || rc.bottom <= 0) return 0;      /* minimised */
         int x, y, w, h;
-        present_fit(rc.right, rc.bottom, SCREEN_W, SCREEN_H, &x, &y, &w, &h);
+        present_viewport(rc.right, rc.bottom, SCREEN_W, SCREEN_H, &x, &y, &w, &h);
         if ((g_rscale != RS_NATIVE || gl_ge_interp()) && !psp_ge_threaded()) {
             /* RENDER SCALE: the game's frame from its scaled target, the overlay
              * (menu, counters) drawn over it from a transparent layer */
@@ -1470,6 +1521,19 @@ static void window_pump(void) {
         LeaveCriticalSection(&g_winq_lock);
         if (!have) break;
         game_msg(g_wnd, w.msg, w.wp, w.lp);
+    }
+    /* A key release can be lost during a system shortcut or when the queue
+     * fills. Reconcile held movement only; never start movement by polling. */
+    const unsigned before = g_kstick;
+    if (before) {
+        if (GetForegroundWindow() != g_wnd) g_kstick = 0;
+        for (int i = KB_STICK_UP; g_kstick && i < KB_N; i++) {
+            const unsigned direction = 1u << (i - KB_STICK_UP);
+            const WPARAM key = g_bind[i];
+            if ((g_kstick & direction) && key > VK_XBUTTON2 && GetAsyncKeyState((int)key) >= 0)
+                g_kstick &= ~direction;
+        }
+        if (g_kstick != before) ctrl_commit();
     }
 }
 #endif
@@ -1855,6 +1919,7 @@ static void ctrl_commit(void) {
     uint32_t bits = g_script_bits | g_pad_bits;
 #ifdef _WIN32
     bits |= g_keys;
+    if (g_pickup_held) bits |= KEY_PSP[KB_CIRCLE];
 #endif
     uint8_t ax = g_pad_ax, ay = g_pad_ay;
 #ifdef _WIN32
@@ -1885,6 +1950,7 @@ static int  g_last_windowed = RES_DEFAULT;  /* where Alt+Enter returns from full
 static int g_res_saved = RES_DEFAULT;       /* what psp2i_display.ini holds */
 static int g_ren_saved = REN_D3D11;
 static int g_rscale_saved = RS_NATIVE;      /* RENDER SCALE (render_scale=; used from the next start) */
+static int g_stretch_output;
 static int g_fps_saved;                     /* FRAME RATE (frame_rate=; 0 = none saved): the start's, unless --fps */
 static int g_vol_saved[VOL_N] = { VOL_STEPS, VOL_STEPS, VOL_STEPS };
 static int g_att_saved = ATT_DEFAULT;
@@ -1895,6 +1961,7 @@ static int g_att_db[ATT_KINDS] = { -20, -12, -4 };
 static const char *const ATT_INI[ATT_KINDS] = { "attenuation_effects_db=", "attenuation_voice_db=", "attenuation_music_db=" };
 static int att_db_parse(const char *s) { const int v = atoi(s); return v > 0 ? 0 : v < -60 ? -60 : v; }
 static int g_openh264 = 1;                  /* fetch Cisco's OpenH264 for movies (h264_openh264.c) */
+static int g_fps_counter = 1;               /* the FPS counter at start (menu, fps_counter=) */
 static char g_font_key[260] = "system";     /* the game's text font (font_win.h): system, psp, or a file in fonts/ */
 /* "Open website" (the disc's browser.prx opened this in the PSP browser). */
 #define WEBSITE_DEFAULT "http://www.psp2infinity.jp/psp/"
@@ -1927,6 +1994,7 @@ static int display_load(void) {
     while (fgets(line, sizeof line, f)) {
         if (!strncmp(line, "resolution=", 11)) res = menu_res_parse(line + 11);
         else if (!strncmp(line, "renderer=", 9)) { const int r = menu_ren_parse(line + 9); if (r >= 0) g_ren_saved = r; }
+        else if (!strncmp(line, "display_fit=", 12)) g_stretch_output = !strncmp(line + 12, "stretch", 7);
         else if (!strncmp(line, "render_scale=", 13))
             g_rscale_saved = !strncmp(line + 13, "1440", 4) ? RS_1440P : !strncmp(line + 13, "1080", 4) ? RS_1080P : !strncmp(line + 13, "720", 3) ? RS_720P : RS_NATIVE;
         else if (!strncmp(line, "frame_rate=", 11)) {
@@ -1944,6 +2012,7 @@ static int display_load(void) {
         else if (!strncmp(line, ATT_INI[ATT_VOICE], strlen(ATT_INI[ATT_VOICE])))     g_att_db[ATT_VOICE] = att_db_parse(line + strlen(ATT_INI[ATT_VOICE]));
         else if (!strncmp(line, ATT_INI[ATT_MUSIC], strlen(ATT_INI[ATT_MUSIC])))     g_att_db[ATT_MUSIC] = att_db_parse(line + strlen(ATT_INI[ATT_MUSIC]));
         else if (!strncmp(line, "openh264=", 9))       g_openh264 = strncmp(line + 9, "off", 3) != 0;
+        else if (!strncmp(line, "fps_counter=", 12))   g_fps_counter = strncmp(line + 12, "off", 3) != 0;
         else if (!strncmp(line, "swap_circle_cross=", 18)) g_swap_oc = !strncmp(line + 18, "on", 2);
         else if (!strncmp(line, "rs_speed=", 9))       g_rs_saved = (float)atof(line + 9);
         else if (!strncmp(line, "right_stick=", 12))   g_rs_on = strncmp(line + 12, "off", 3) != 0;
@@ -1955,6 +2024,7 @@ static int display_load(void) {
             g_plugins_off[strcspn(g_plugins_off, "\r\n")] = 0;
         }
 #ifdef _WIN32
+        else if (!strncmp(line, "key_pickup=", 11)) g_pickup_key = key_parse(line + 11);
         else if (!strncmp(line, "key_", 4)) {
             for (int i = 0; i < KB_N; i++) {
                 const size_t n = strlen(KEY_INI[i]);
@@ -2006,6 +2076,7 @@ static void display_save(int res) {
     fprintf(f, "resolution=%s\n", menu_res_name(res));
     fprintf(f, "; renderer: d3d11 or opengl (used from the next start)\n");
     fprintf(f, "renderer=%s\n", menu_ren_key(g_ren_saved));
+    fprintf(f, "display_fit=%s\n", g_stretch_output ? "stretch" : "aspect");
     fprintf(f, "; render scale (OpenGL): native, 720p, 1080p or 1440p -- the game drawn at that height, not the window (used from the next start)\n");
     fprintf(f, "render_scale=%s\n", g_rscale_saved == RS_1440P ? "1440p" : g_rscale_saved == RS_1080P ? "1080p" : g_rscale_saved == RS_720P ? "720p" : "native");
     if (g_fps_saved) {
@@ -2022,6 +2093,7 @@ static void display_save(int res) {
     for (int k = 0; k < ATT_KINDS; k++) fprintf(f, "%s%d\n", ATT_INI[k], g_att_db[k]);
     fprintf(f, "; movies: on = download Cisco's OpenH264 decoder on first start (licenses/OpenH264-NOTICE.txt), off = black movies\n");
     fprintf(f, "openh264=%s\n", g_openh264 ? "on" : "off");
+    fprintf(f, "; the FPS counter in the corner (menu FPS COUNTER): on/off\nfps_counter=%s\n", g_fps_counter ? "on" : "off");
     fprintf(f, "; the game's text font: system (Windows' font), psp (flash/font, if there), or a .ttf/.otf/.ttc in the fonts folder\n");
     fprintf(f, "font=%s\n", g_font_key);
     fprintf(f, "; the game's \"open website\" page, shown in the game window (default: SEGA's site, " WEBSITE_DEFAULT ")\n");
@@ -2044,6 +2116,11 @@ static void display_save(int res) {
         char n[16];
         key_name(g_bind[i], n, sizeof n);
         fprintf(f, "key_%s=%s\n", KEY_INI[i], n[0] ? n : "none");
+    }
+    {
+        char n[24];
+        key_name(g_pickup_key, n, sizeof n);
+        fprintf(f, "key_pickup=%s\n", n[0] ? n : "none");
     }
 #endif
     fprintf(f, "; menu TESTS at 60 / 120 fps (off by default): the game's tick counters paced as at 30; frame-counted logic at 30 Hz\n");
@@ -2091,8 +2168,8 @@ static void menu_step(void) {
     g_keys_latched = 0;
     g_host_latched = 0;
 #ifdef _WIN32
-    if (g_alt_enter) {
-        g_alt_enter = 0;
+    if (g_fullscreen_toggle) {
+        g_fullscreen_toggle = 0;
         g_menu.res = g_menu.res == RES_FULLSCREEN ? g_last_windowed : RES_FULLSCREEN;
         display_set(g_menu.res);
     }
@@ -2217,7 +2294,11 @@ static void menu_step(void) {
         if (!g_headless) display_save(g_res_saved);
         fprintf(stderr, "menu: font %s (saved; text drawn from now on)\n", g_font_key);
     }
-    if (fx & MFX_SHOW_FPS) fprintf(stderr, "menu: FPS counter %s\n", g_menu.show_fps ? "on" : "off");
+    if (fx & MFX_SHOW_FPS) {
+        g_fps_counter = g_menu.show_fps;
+        if (!g_headless) display_save(g_res_saved);
+        fprintf(stderr, "menu: FPS counter %s (saved)\n", g_menu.show_fps ? "on" : "off");
+    }
     if (fx & MFX_LOAD_MODELS) {         /* used as models load: from the next area */
         g_load_models = g_menu.load_models;
         modelx_set_load(g_load_models);
@@ -2289,6 +2370,8 @@ static void menu_step(void) {
     }
 #ifdef _WIN32
     if (fx & MFX_KEYS_RESET) {
+        g_pickup_key = 0;
+        g_pickup_held = 0;
         memcpy(g_bind, KEY_DEFAULTS, sizeof g_bind);
         g_keys = 0;
         g_kstick = 0;
@@ -3825,10 +3908,11 @@ static void stderr_to_log(const char *dir, const char *name) {
     const int fd = _open_osfhandle((intptr_t)wr, 0);
     if (fd < 0 || _dup2(fd, _fileno(stderr)) != 0) return;
     setvbuf(stderr, NULL, _IONBF, 0);
+    /* stdout too: nothing writes the console in line, and without a console
+     * (--no-console, the launcher) its messages still reach the log */
+    fflush(stdout);
+    if (_dup2(fd, _fileno(stdout)) == 0) setvbuf(stdout, NULL, _IONBF, 0);
     if (g_tee_console) {
-        /* stdout too, so nothing writes the console in line */
-        fflush(stdout);
-        if (_dup2(fd, _fileno(stdout)) == 0) setvbuf(stdout, NULL, _IONBF, 0);
         InitializeCriticalSection(&g_tee_cs);
         g_tee_wake = CreateEventA(NULL, FALSE, FALSE, NULL);
         HANDLE c = g_tee_wake ? CreateThread(NULL, 0, tee_console_thread, NULL, 0, NULL) : NULL;
@@ -3912,7 +3996,7 @@ int main(int argc, char **argv) {
     int want_audio = -1;
     int fps = 30, fps_arg = 0;
     const char *replay_path = NULL;
-    int show_fps = 1;                      /* the FPS counter: shown unless --hide-fps */
+    int show_fps = -1;                     /* --show-fps / --hide-fps; else fps_counter= */
     float rs_speed = 1.0f;                 /* right-stick camera sensitivity */
     int rs_arg = 0;                        /* --rs-speed given: it wins over the saved one */
     uint32_t dump_addr = 0, args_addr = 0;
@@ -4148,6 +4232,7 @@ int main(int argc, char **argv) {
 
     snprintf(g_display_ini, sizeof g_display_ini, "%s/psp2i_display.ini", dir);
     int res = display_load();
+    present_set_stretch(g_stretch_output);
     if (res_arg >= 0) res = res_arg;
     if (res < 0) res = RES_DEFAULT;
     if (res != RES_FULLSCREEN) g_last_windowed = res;
@@ -4209,7 +4294,7 @@ int main(int argc, char **argv) {
         const char *rp = getenv("PSP2I_INPUT_RECORD");
         if (rp && *rp && !replay_path) rec_open(rp, fps);
     }
-    menu_init(&g_menu, fps, show_fps);
+    menu_init(&g_menu, fps, show_fps >= 0 ? show_fps : g_fps_counter);
     g_menu.res = res;
     g_menu.renderer = g_ren_saved;
     g_menu.renderer_now = g_renderer;

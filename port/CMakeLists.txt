@@ -34,6 +34,7 @@ add_executable(psp2i
     host/gl_ge.c
     host/gl_wgl.c
     host/input_sdl.c
+    host/padmap.c
     host/audio_sdl.c
     host/atrac_at3.c
     host/h264_openh264.c
@@ -244,6 +245,11 @@ add_executable(test_menu tests/test_menu.c host/menu.c host/framerate.c host/cam
 target_include_directories(test_menu PRIVATE host)
 target_link_libraries(test_menu PRIVATE psprecomp)
 add_test(NAME test_menu COMMAND test_menu)
+
+# Controller mapping (psp2i_controls.ini): no game data or controller needed.
+add_executable(test_padmap tests/test_padmap.c host/padmap.c)
+target_include_directories(test_padmap PRIVATE host)
+add_test(NAME test_padmap COMMAND test_padmap)
 
 if(PSP2I_TRACE)
     target_compile_definitions(psp2i PRIVATE PSPRECOMP_TRACE)

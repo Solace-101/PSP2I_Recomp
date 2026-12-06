@@ -21,5 +21,8 @@ int  present_active(void);
 
 /* The largest rectangle with the aspect of fw x fh centred in cw x ch. */
 void present_fit(int cw, int ch, int fw, int fh, int *x, int *y, int *w, int *h);
+/* Window presentation only; window sizing still uses present_fit. */
+void present_set_stretch(int stretch);
+void present_viewport(int cw, int ch, int fw, int fh, int *x, int *y, int *w, int *h);
 
 #endif

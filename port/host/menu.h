@@ -65,7 +65,7 @@ enum { ATT_OFF, ATT_ON, ATT_MODES };
 
 /* Output resolution: the window's client size (the 480x272 picture is scaled
  * to fit it, aspect kept), or borderless fullscreen on the current monitor. */
-enum { RES_960x544, RES_1280x720, RES_1920x1080, RES_2560x1440, RES_3840x2160, RES_FULLSCREEN, RES_MODES };
+enum { RES_960x544, RES_1280x720, RES_1920x1080, RES_2560x1440, RES_3440x1440, RES_3840x2160, RES_FULLSCREEN, RES_MODES };
 #define RES_DEFAULT RES_1920x1080
 const char *menu_res_name(int mode);                 /* "1920X1080", "FULLSCREEN" */
 int  menu_res_size(int mode, int *w, int *h);        /* client size; 0 for fullscreen */

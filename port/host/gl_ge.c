@@ -640,7 +640,7 @@ GLSL_HEADER
 static const char *XFS_SRC =
 GLSL_HEADER
 "uniform uvec4 dst; uniform uvec4 src; uniform uvec4 rng;\n"   /* off, stride, fmt, bpp; ...; lo, hi */
-"uniform vec4 sc;\n"                                          /* sc.x: the render scale (PSP pixel = target pixel / sc.x) */
+"uniform vec4 sc;\n"      /* sc.x: the render scale (PSP pixel = target pixel / sc.x); sc.z != 0: same pixels, sc.y target rows down */
 "uniform sampler2D Y;\n"
 "out vec4 o_c;\n"
 "uint ld(uint i) {\n"
@@ -668,6 +668,7 @@ GLSL_HEADER
 "  uint x = uint(gl_FragCoord.x / sc.x), y = uint(gl_FragCoord.y / sc.x);\n"
 "  uint A = dst.x + (y * dst.y + x) * dst.w;\n"
 "  if (A < rng.x || A + dst.w > rng.y) discard;\n"
+"  if (sc.z != 0.0) { o_c = texelFetch(Y, ivec2(gl_FragCoord.xy) + ivec2(0, int(sc.y)), 0); return; }\n"
 "  uint rel = A - src.x;\n"
 "  if (dst.w == 4u) {\n"
 "    uint w = src.w == 4u ? ld(rel >> 2) : (pack16(src.z, ld(rel >> 1)) | (pack16(src.z, ld((rel >> 1) + 1u)) << 16));\n"
@@ -1357,7 +1358,15 @@ static void rt_xfer(rt_entry *t, rt_entry *o, uint32_t a, uint32_t b, int own) {
     glUniform4ui(u_xdst, t->off, t->stride, (GLuint)t->fmt, (GLuint)bpp_of(t->fmt));
     glUniform4ui(u_xsrc, o->off, o->stride, (GLuint)o->fmt, (GLuint)bpp_of(o->fmt));
     glUniform4ui(u_xrng, i0, i1, 0, 0);
-    glUniform4f(u_xsc, g_rs, 0.0f, 0.0f, 0.0f);
+    /* 32-bit targets of one width, whole rows apart, hold the same pixels:
+     * copy them at the render scale. Going through PSP pixels (needed when the
+     * layouts differ) turned PSP2i's bloom, whose two 256-wide buffers overlap,
+     * into blocks at a raised scale. The offset is a whole number of target
+     * rows, so a copy there and back lands where it started. */
+    const int32_t apart = (int32_t)(t->off - o->off);
+    const int same = g_rs != 1.0f && t->fmt == 3 && o->fmt == 3 && t->stride == o->stride && apart % (int32_t)rt == 0;
+    const float down = same ? floorf((float)(apart / (int32_t)rt) * g_rs + 0.5f) : 0.0f;
+    glUniform4f(u_xsc, g_rs, down, same ? 1.0f : 0.0f, 0.0f);
     glActiveTexture(GL_TEXTURE0 + 1);
     glBindTexture(GL_TEXTURE_2D, o->tex);
     glBindSampler(1, 0);

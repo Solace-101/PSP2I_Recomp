@@ -29,7 +29,10 @@ Current capabilities include:
 * OpenGL rendering
 * SDL3 input support
 * Keyboard and controller input
-* Right-stick camera control
+* Right-stick camera control, plus optional mouse camera and a stick dead zone
+* Remappable Xbox controller layout (psp2i_controls.ini, Standard PSP layout available) and remappable keyboard/mouse buttons
+* 1440p render scale (OpenGL), ultrawide 3440x1440 window size and a stretch display-fit option
+* FPS counter that can be switched on or off and is remembered
 * Save/load functionality (need to manually decrypt saves if porting from ppsspp/hardware)
 * Experimental 120 fps mode (display must support 120fps to show option)
 * Interpolated 120 fps mode (game runs 60 fps while rendering is done at 120 fps)

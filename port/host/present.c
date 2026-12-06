@@ -20,6 +20,20 @@ void present_fit(int cw, int ch, int fw, int fh, int *x, int *y, int *w, int *h)
     *y = (ch - *h) / 2;
 }
 
+static int g_stretch;
+
+void present_set_stretch(int stretch) { g_stretch = stretch; }
+
+void present_viewport(int cw, int ch, int fw, int fh, int *x, int *y, int *w, int *h) {
+    if (g_stretch && cw > 0 && ch > 0 && fw > 0 && fh > 0) {
+        *x = *y = 0;
+        *w = cw;
+        *h = ch;
+        return;
+    }
+    present_fit(cw, ch, fw, fh, x, y, w, h);
+}
+
 #ifdef _WIN32
 #define COBJMACROS
 #include <d3d11.h>
@@ -182,7 +196,7 @@ int present_frame(const uint32_t *px, int w, int h) {
     const float black[4] = { 0, 0, 0, 1 };
     ID3D11DeviceContext_ClearRenderTargetView(g_ctx, g_rtv, black);
     int x, y, vw, vh;
-    present_fit(g_buf_w, g_buf_h, w, h, &x, &y, &vw, &vh);
+    present_viewport(g_buf_w, g_buf_h, w, h, &x, &y, &vw, &vh);
     D3D11_VIEWPORT vp = { (float)x, (float)y, (float)vw, (float)vh, 0.0f, 1.0f };
     ID3D11DeviceContext_OMSetRenderTargets(g_ctx, 1, &g_rtv, NULL);
     ID3D11DeviceContext_RSSetViewports(g_ctx, 1, &vp);

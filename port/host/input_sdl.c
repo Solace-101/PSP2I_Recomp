@@ -9,6 +9,8 @@
  * search path. Without it the port runs keyboard-only.
  *
  * ## Mapping
+ * psp2i_controls.ini next to the exe (padmap.h) rebinds gamepads; without it:
+ *
  * Devices SDL recognises as gamepads (its controller database: XInput pads,
  * DualShock/DualSense, Switch Pro, most DirectInput pads) are mapped by
  * button POSITION, as the PSP's face buttons are:
@@ -33,6 +35,7 @@
  * changes. */
 
 #include "input_sdl.h"
+#include "padmap.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -119,6 +122,7 @@ static int    g_ndev;
 static uint32_t g_joymap[JOY_MAP_MAX];
 static float    g_deadzone = 0.20f;
 static int      g_trace;
+static padmap   g_map;            /* gamepads: psp2i_controls.ini (padmap.h) */
 static uint64_t g_polls;
 
 static const struct { const char *name; uint32_t bit; } NAMES[] = {
@@ -145,6 +149,19 @@ static void parse_joymap(const char *spec) {
         if (!bit) { fprintf(stderr, "input: PSP2I_JOYSTICK_MAP button '%s' unknown\n", name); continue; }
         g_joymap[idx] = bit;
     }
+}
+
+/* psp2i_controls.ini next to the exe, else the positional mapping. */
+static void load_padmap(void) {
+    char path[MAX_PATH + 32];
+    const DWORD n = GetModuleFileNameA(NULL, path, MAX_PATH);
+    char *slash = n && n < MAX_PATH ? strrchr(path, '\\') : NULL;
+    padmap_default(&g_map);
+    if (!slash) return;
+    strcpy(slash + 1, "psp2i_controls.ini");
+    if (padmap_load(&g_map, path))
+        fprintf(stderr, "input: controls from psp2i_controls.ini%s\n",
+                padmap_uses_right_stick(&g_map) ? " (right stick bound: it does not turn the camera)" : "");
 }
 
 static int load(void) {
@@ -209,6 +226,7 @@ int input_sdl_init(void) {
     const char *dz = getenv("PSP2I_DEADZONE");
     if (dz) { float f = (float)atof(dz) / 100.0f; if (f >= 0.0f && f < 0.95f) g_deadzone = f; }
     g_trace = getenv("PSP2I_INPUT_TRACE") != NULL;
+    load_padmap();
     g_active = 1;
     return 0;
 }
@@ -245,7 +263,7 @@ static void rescan(void) {
         }
         if (d.pad) {
             const char *name = S.GetGamepadName(d.pad);
-            fprintf(stderr, "input: gamepad %u connected: %s (positional mapping)\n",
+            fprintf(stderr, "input: gamepad %u connected: %s\n",
                     (unsigned)d.id, name ? name : "?");
         } else {
             const char *name = S.GetJoystickName(d.joy);
@@ -326,24 +344,37 @@ int input_sdl_poll(uint32_t *buttons, uint8_t *ax, uint8_t *ay) {
         int16_t sx = 0, sy = 0;
         if (d->pad) {
             SDL_Gamepad *p = d->pad;
-            static const struct { int b; uint32_t bit; } MAP[] = {
-                { GB_SOUTH, P_CROSS }, { GB_EAST, P_CIRCLE }, { GB_WEST, P_SQUARE }, { GB_NORTH, P_TRIANGLE },
-                { GB_BACK, P_SELECT }, { GB_START, P_START }, { GB_LSHOULDER, P_L }, { GB_RSHOULDER, P_R },
-                { GB_DPAD_UP, P_UP }, { GB_DPAD_DOWN, P_DOWN }, { GB_DPAD_LEFT, P_LEFT }, { GB_DPAD_RIGHT, P_RIGHT },
+            static const struct { int b, src; } MAP[] = {
+                { GB_SOUTH, PS_A }, { GB_EAST, PS_B }, { GB_WEST, PS_X }, { GB_NORTH, PS_Y },
+                { GB_BACK, PS_BACK }, { GB_START, PS_START }, { GB_LSHOULDER, PS_LB }, { GB_RSHOULDER, PS_RB },
+                { GB_LSTICK, PS_LS_CLICK }, { GB_DPAD_UP, PS_DPUP }, { GB_DPAD_DOWN, PS_DPDOWN },
+                { GB_DPAD_LEFT, PS_DPLEFT }, { GB_DPAD_RIGHT, PS_DPRIGHT },
             };
+            uint32_t held = 0;
             for (size_t k = 0; k < sizeof MAP / sizeof MAP[0]; k++)
-                if (S.GetGamepadButton(p, MAP[k].b)) bits |= MAP[k].bit;
-            {   /* right stick: the most deflected pad wins */
-                const int16_t rx = S.GetGamepadAxis(p, GA_RIGHTX), ry = S.GetGamepadAxis(p, GA_RIGHTY);
-                const int mag = abs((int)rx) + abs((int)ry);
-                if (mag > rs_best) { rs_best = mag; g_rs_x = stick_byte(rx); g_rs_y = stick_byte(ry); }
+                if (S.GetGamepadButton(p, MAP[k].b)) held |= PS_BIT(MAP[k].src);
+            if (S.GetGamepadAxis(p, GA_LTRIGGER) > 16384) held |= PS_BIT(PS_LT);
+            if (S.GetGamepadAxis(p, GA_RTRIGGER) > 16384) held |= PS_BIT(PS_RT);
+            const int16_t lsx = S.GetGamepadAxis(p, GA_LEFTX), lsy = S.GetGamepadAxis(p, GA_LEFTY);
+            const int16_t rsx = S.GetGamepadAxis(p, GA_RIGHTX), rsy = S.GetGamepadAxis(p, GA_RIGHTY);
+            /* a stick pushed past half way holds its direction */
+            if (lsy < -16384) held |= PS_BIT(PS_LS_UP);
+            if (lsy > 16384) held |= PS_BIT(PS_LS_DOWN);
+            if (lsx < -16384) held |= PS_BIT(PS_LS_LEFT);
+            if (lsx > 16384) held |= PS_BIT(PS_LS_RIGHT);
+            if (rsy < -16384) held |= PS_BIT(PS_RS_UP);
+            if (rsy > 16384) held |= PS_BIT(PS_RS_DOWN);
+            if (rsx < -16384) held |= PS_BIT(PS_RS_LEFT);
+            if (rsx > 16384) held |= PS_BIT(PS_RS_RIGHT);
+            bits |= padmap_buttons(&g_map, held);
+            if (!padmap_uses_right_stick(&g_map)) {   /* the camera's right stick: the most deflected pad wins */
+                const int mag = abs((int)rsx) + abs((int)rsy);
+                if (mag > rs_best) { rs_best = mag; g_rs_x = stick_byte(rsx); g_rs_y = stick_byte(rsy); }
             }
             if (S.GetGamepadButton(p, GB_GUIDE))   g_host_bits |= INPUT_HOST_GUIDE;
             if (S.GetGamepadButton(p, GB_RSTICK))  g_host_bits |= INPUT_HOST_RSTICK;
-            if (S.GetGamepadAxis(p, GA_LTRIGGER) > 16384) bits |= P_L;
-            if (S.GetGamepadAxis(p, GA_RTRIGGER) > 16384) bits |= P_R;
-            sx = S.GetGamepadAxis(p, GA_LEFTX);
-            sy = S.GetGamepadAxis(p, GA_LEFTY);
+            sx = g_map.analog == PADMAP_ANALOG_LEFT ? lsx : g_map.analog == PADMAP_ANALOG_RIGHT ? rsx : 0;
+            sy = g_map.analog == PADMAP_ANALOG_LEFT ? lsy : g_map.analog == PADMAP_ANALOG_RIGHT ? rsy : 0;
             x = (float)sx / 32767.0f;
             y = (float)sy / 32767.0f;
         } else {
